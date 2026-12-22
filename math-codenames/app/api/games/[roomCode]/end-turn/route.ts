@@ -8,6 +8,7 @@ import {
   roomCodeParamSchema,
 } from "@/lib/validation/schemas";
 import { broadcastRoomChanged } from "@/lib/realtime/broadcast";
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ roomCode: string }> }
@@ -64,15 +65,22 @@ export async function POST(
   const admin = createSupabaseAdminClient();
   const { data: rpcResult, error: rpcError } = await admin.rpc("end_turn_tx", {
     p_room_code: parsedCode.data,
-    p_session_id: session.sessionId,
+    p_participant_id: session.sessionId,
     p_idempotency_key: parsed.data.idempotencyKey,
   });
 
   if (rpcError) {
     if (rpcError.code === "PGRST202") {
-      console.error("end_turn_tx signature mismatch:", rpcError.message);
+      console.error(
+        "end_turn_tx signature mismatch:",
+        rpcError.message,
+        rpcError.hint ?? ""
+      );
       return NextResponse.json(
-        { error: "Voluntary pass RPC (end_turn_tx) signature mismatch or missing. Check Step 6.0 SQL output." },
+        {
+          error:
+            "Voluntary pass RPC (end_turn_tx) signature mismatch or missing. Check Step 6.0 SQL output.",
+        },
         { status: 501, headers: { "Cache-Control": "no-store" } }
       );
     }
@@ -85,11 +93,12 @@ export async function POST(
 
   const state = await getRoleGameStateForParticipant(session);
   await broadcastRoomChanged({
-  roomId: session.roomId,
-  roomCode: parsedCode.data,
-  reason: "turn_ended",
-  version: state?.version,
-});
+    roomId: session.roomId,
+    roomCode: parsedCode.data,
+    reason: "turn_ended",
+    version: state?.version,
+  });
+
   return NextResponse.json(
     { result: rpcResult, state },
     { headers: { "Cache-Control": "no-store" } }

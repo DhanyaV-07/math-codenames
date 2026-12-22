@@ -8,6 +8,7 @@ import {
   submitGuessSchema,
 } from "@/lib/validation/schemas";
 import { broadcastRoomChanged } from "@/lib/realtime/broadcast";
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ roomCode: string }> }
@@ -66,7 +67,7 @@ export async function POST(
     "submit_guess_tx",
     {
       p_room_code: parsedCode.data,
-      p_session_id: session.sessionId,
+      p_participant_id: session.sessionId,
       p_visual_position: parsed.data.visualPosition,
       p_idempotency_key: parsed.data.idempotencyKey,
     }
@@ -74,9 +75,16 @@ export async function POST(
 
   if (rpcError) {
     if (rpcError.code === "PGRST202") {
-      console.error("submit_guess_tx signature mismatch:", rpcError.message);
+      console.error(
+        "submit_guess_tx signature mismatch:",
+        rpcError.message,
+        rpcError.hint ?? ""
+      );
       return NextResponse.json(
-        { error: "Server RPC signature mismatch for submit_guess_tx. Check Step 6.0 SQL output." },
+        {
+          error:
+            "Server RPC signature mismatch for submit_guess_tx. Check Step 6.0 SQL output.",
+        },
         { status: 500, headers: { "Cache-Control": "no-store" } }
       );
     }
@@ -89,11 +97,12 @@ export async function POST(
 
   const state = await getRoleGameStateForParticipant(session);
   await broadcastRoomChanged({
-  roomId: session.roomId,
-  roomCode: parsedCode.data,
-  reason: "guess_submitted",
-  version: state?.version,
-});
+    roomId: session.roomId,
+    roomCode: parsedCode.data,
+    reason: "guess_submitted",
+    version: state?.version,
+  });
+
   return NextResponse.json(
     { result: rpcResult, state },
     { headers: { "Cache-Control": "no-store" } }
